@@ -11,6 +11,11 @@ rtc:
   tcp_port: 7881
   port_range_start: 50000
   port_range_end: 50100
+  # Docker Desktop on Windows/macOS NATs containers; the container's eth0 IP is
+  # NOT reachable from a browser running on the host. Advertise loopback so
+  # ICE candidates work locally. For a public VM set node_ip to the VM's
+  # PUBLIC IP (or use_external_ip: true) instead.
+  node_ip: 127.0.0.1
   use_external_ip: false
 
 keys:

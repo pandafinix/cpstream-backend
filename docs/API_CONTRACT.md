@@ -64,6 +64,12 @@ Notes:
 - Rate limited: `429` with `"You are sending messages too fast"` after
   `CHAT_RATE_LIMIT_MAX_MESSAGES` within `CHAT_RATE_LIMIT_WINDOW_SECONDS`.
   Show a "slow down" toast on the client.
+- `roomName` must be an existing streamer's username, or you get `404`.
+- **403** when the streamer disabled chat (`isChatEnabled=false`) or when
+  chat is followers-only and the sender doesn't follow them
+  (anonymous viewers can never pass followers-only chat).
+- Delayed chat (`isChatDelayed=true`) is enforced server-side: readers only
+  receive messages older than ~15 seconds. Nothing to configure client-side.
 - `senderName` is clamped to 60 chars, `message` to 500 (over → 400).
 - The server decides `anonymous`, `senderUserId`, `senderUsername`,
   `senderProfileUrl` — the client must not send or override them.

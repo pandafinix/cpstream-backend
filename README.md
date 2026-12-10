@@ -25,10 +25,10 @@ This backend handles stream management, LiveKit ingress creation (self-hosted or
 * Public live stream listing
 * Stream search by title, platform, language, and difficulty
 * Chat message APIs
-* Chat settings support:
-* enable/disable chat
-* delayed chat
-* followers-only chat
+* Chat settings support (all enforced server-side):
+* enable/disable chat — disabled stream rejects messages with 403
+* delayed chat — readers only see messages older than ~15 seconds
+* followers-only chat — only registered followers of the streamer can post
 * Follow system
 * Block system
 * User synchronization APIs

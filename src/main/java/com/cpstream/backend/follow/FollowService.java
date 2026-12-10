@@ -1,14 +1,21 @@
 package com.cpstream.backend.follow;
 
-import com.cpstream.backend.block.BlockRepository;
 import com.cpstream.backend.user.User;
 import com.cpstream.backend.user.UserRepository;
 import com.cpstream.backend.user.UserResponse;
+import com.cpstream.backend.block.BlockRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
+/**
+ * Follow/unfollow operations. The viewer is always resolved from the
+ * authenticated Clerk subject - never from a client-supplied id - so a
+ * caller can only ever act as themselves.
+ */
 @Service
 @RequiredArgsConstructor
 public class FollowService {
@@ -17,24 +24,32 @@ public class FollowService {
     private final UserRepository userRepository;
     private final BlockRepository blockRepository;
 
-    public String followUser(String viewerId, String targetUserId) {
+    public String followUser(String viewerExternalId, String targetUserId) {
 
-        if (viewerId.equals(targetUserId)) {
-            throw new RuntimeException("You cannot follow yourself");
+        User viewer = resolveViewer(viewerExternalId);
+
+        if (viewer.getId().equals(targetUserId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "You cannot follow yourself"
+            );
         }
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
-
         User target = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new RuntimeException("Target user not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Target user not found"
+                ));
 
         if (isBlockedEitherWay(viewer, target)) {
-            throw new RuntimeException("Cannot follow this user");
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Cannot follow this user"
+            );
         }
 
         if (followRepository.existsByFollowerAndFollowing(viewer, target)) {
-            throw new RuntimeException("Already following");
+            return "Already following";
         }
 
         Follow follow = Follow.builder()
@@ -47,16 +62,21 @@ public class FollowService {
         return "Followed successfully";
     }
 
-    public String unfollowUser(String viewerId, String targetUserId) {
+    public String unfollowUser(String viewerExternalId, String targetUserId) {
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
+        User viewer = resolveViewer(viewerExternalId);
 
         User target = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new RuntimeException("Target user not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Target user not found"
+                ));
 
         Follow follow = followRepository.findByFollowerAndFollowing(viewer, target)
-                .orElseThrow(() -> new RuntimeException("Follow not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Follow not found"
+                ));
 
         followRepository.delete(follow);
 
@@ -66,18 +86,36 @@ public class FollowService {
     public long getFollowerCount(String targetUserId) {
 
         User target = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new RuntimeException("Target user not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Target user not found"
+                ));
 
         return followRepository.countByFollowing(target);
     }
 
-    public boolean isFollowing(String viewerId, String targetUserId) {
+    /**
+     * Public endpoint helper: anonymous viewers are simply "not following".
+     */
+    public boolean isFollowing(String viewerExternalId, String targetUserId) {
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
+        if (viewerExternalId == null || viewerExternalId.isBlank()) {
+            return false;
+        }
+
+        User viewer = userRepository.findByExternalUserId(viewerExternalId)
+                .orElse(null);
+
+        if (viewer == null) {
+            return false;
+        }
 
         User target = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new RuntimeException("Target user not found"));
+                .orElse(null);
+
+        if (target == null) {
+            return false;
+        }
 
         if (isBlockedEitherWay(viewer, target)) {
             return false;
@@ -86,10 +124,9 @@ public class FollowService {
         return followRepository.existsByFollowerAndFollowing(viewer, target);
     }
 
-    public List<UserResponse> getFollowingUsers(String viewerId) {
+    public List<UserResponse> getFollowingUsers(String viewerExternalId) {
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
+        User viewer = resolveViewer(viewerExternalId);
 
         return followRepository.findByFollower(viewer)
                 .stream()
@@ -97,6 +134,22 @@ public class FollowService {
                 .filter(user -> !isBlockedEitherWay(viewer, user))
                 .map(this::mapToResponse)
                 .toList();
+    }
+
+    private User resolveViewer(String externalUserId) {
+
+        if (externalUserId == null || externalUserId.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "You must be signed in"
+            );
+        }
+
+        return userRepository.findByExternalUserId(externalUserId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Your user profile does not exist yet - call /api/users/sync first"
+                ));
     }
 
     private boolean isBlockedEitherWay(User viewer, User target) {

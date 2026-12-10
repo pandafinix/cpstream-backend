@@ -27,6 +27,16 @@ public class ChatMessage {
     @Column(nullable = false)
     private String senderName;
 
+    /**
+     * Internal id of the registered user who sent the message,
+     * or null for anonymous viewers.
+     */
+    private String senderUserId;
+
+    @Column(nullable = false)
+    @Builder.Default
+    private boolean anonymous = false;
+
     @Column(columnDefinition = "TEXT", nullable = false)
     private String message;
 

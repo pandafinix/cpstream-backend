@@ -1,0 +1,50 @@
+# nginx-ingress + cert-manager TLS for the public endpoints.
+#
+# Replace example.com with your real domain, or use sslip.io / nip.io
+# (e.g. api.1-2-3-4.nip.io) if you have no domain yet - cert-manager can
+# not issue certificates for bare IPs, but sslip.io domains work.
+#
+# Prerequisites:
+#   1. ingress-nginx installed (on k3s: kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.11.2/deploy/static/provider/cloud/deploy.yaml )
+#   2. cert-manager installed (https://cert-manager.io/docs/installation/)
+#   3. A ClusterIssuer named "letsencrypt-prod"
+#      (see deploy/README.md for a ready-made ClusterIssuer)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cpstream-ingress-routes
+  namespace: cpstream
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: 4m
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - api.example.com
+        - livekit.example.com
+      secretName: cpstream-tls
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 8080
+    # WebSocket signalling for viewers/publishers (wss://livekit.example.com)
+    - host: livekit.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: livekit-server
+                port:
+                  number: 7880

@@ -6,10 +6,16 @@ import com.cpstream.backend.user.User;
 import com.cpstream.backend.user.UserRepository;
 import com.cpstream.backend.user.UserResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
+/**
+ * Block/unblock operations. The viewer is always resolved from the
+ * authenticated Clerk subject - never from a client-supplied id.
+ */
 @Service
 @RequiredArgsConstructor
 public class BlockService {
@@ -18,17 +24,22 @@ public class BlockService {
     private final UserRepository userRepository;
     private final FollowRepository followRepository;
 
-    public String blockUser(String viewerId, String targetUserId) {
+    public String blockUser(String viewerExternalId, String targetUserId) {
 
-        if (viewerId.equals(targetUserId)) {
-            throw new RuntimeException("You cannot block yourself");
+        User viewer = resolveViewer(viewerExternalId);
+
+        if (viewer.getId().equals(targetUserId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "You cannot block yourself"
+            );
         }
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
-
         User target = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new RuntimeException("Target user not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Target user not found"
+                ));
 
         removeFollowIfExists(viewer, target);
         removeFollowIfExists(target, viewer);
@@ -47,43 +58,78 @@ public class BlockService {
         return "Blocked successfully";
     }
 
-    public String unblockUser(String viewerId, String targetUserId) {
+    public String unblockUser(String viewerExternalId, String targetUserId) {
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
+        User viewer = resolveViewer(viewerExternalId);
 
         User target = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new RuntimeException("Target user not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Target user not found"
+                ));
 
         Block block = blockRepository.findByBlockerAndBlocked(viewer, target)
-                .orElseThrow(() -> new RuntimeException("Block not found"));
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Block not found"
+                ));
 
         blockRepository.delete(block);
 
         return "Unblocked successfully";
     }
 
-    public boolean isBlocked(String viewerId, String targetUserId) {
+    /**
+     * Public endpoint helper: anonymous viewers are simply "not blocked".
+     */
+    public boolean isBlocked(String viewerExternalId, String targetUserId) {
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
+        if (viewerExternalId == null || viewerExternalId.isBlank()) {
+            return false;
+        }
+
+        User viewer = userRepository.findByExternalUserId(viewerExternalId)
+                .orElse(null);
+
+        if (viewer == null) {
+            return false;
+        }
 
         User target = userRepository.findById(targetUserId)
-                .orElseThrow(() -> new RuntimeException("Target user not found"));
+                .orElse(null);
+
+        if (target == null) {
+            return false;
+        }
 
         return blockRepository.existsByBlockerAndBlocked(viewer, target)
                 || blockRepository.existsByBlockerAndBlocked(target, viewer);
     }
 
-    public List<UserResponse> getBlockedUsers(String viewerId) {
+    public List<UserResponse> getBlockedUsers(String viewerExternalId) {
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
+        User viewer = resolveViewer(viewerExternalId);
 
         return blockRepository.findByBlocker(viewer)
                 .stream()
                 .map(block -> mapToResponse(block.getBlocked()))
                 .toList();
+    }
+
+    private User resolveViewer(String externalUserId) {
+
+        if (externalUserId == null || externalUserId.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "You must be signed in"
+            );
+        }
+
+        return userRepository.findByExternalUserId(externalUserId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Your user profile does not exist yet - call /api/users/sync first"
+                ));
     }
 
     private void removeFollowIfExists(User follower, User following) {

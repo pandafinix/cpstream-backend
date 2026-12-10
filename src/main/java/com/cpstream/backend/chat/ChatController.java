@@ -21,4 +21,15 @@ public class ChatController {
     public List<ChatMessageResponse> getMessages(@PathVariable String roomName) {
         return chatService.getMessages(roomName);
     }
+
+    /**
+     * Returns a random, throwaway identity for anonymous viewers.
+     * The frontend stores it in sessionStorage and sends it back as
+     * senderIdentity so all messages from the same anonymous viewer
+     * in a session share one random id.
+     */
+    @PostMapping("/anonymous-identity")
+    public AnonymousIdentityResponse createAnonymousIdentity() {
+        return chatService.createAnonymousIdentity();
+    }
 }

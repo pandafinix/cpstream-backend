@@ -2,7 +2,11 @@
 
 CPStream Backend is the Spring Boot API server for CPStream, a competitive-programming focused livestreaming platform where users can stream problem-solving sessions, manage stream metadata, chat with viewers, and discover live programming streams.
 
-This backend handles stream management, LiveKit ingress creation, LiveKit token generation, webhook-based live status updates, PostgreSQL persistence, Redis-backed chat rate limiting, chat APIs, and follow/block features.
+This backend handles stream management, LiveKit ingress creation (self-hosted or LiveKit Cloud), LiveKit token generation, webhook-based live status updates (with signature verification), PostgreSQL persistence, Redis-backed chat rate limiting, chat APIs, thumbnail uploads, follow/block features, and profile-aware chat for signed-in and anonymous viewers.
+
+> **Deploying?** Read [deploy/README.md](deploy/README.md) — it covers a local
+> full-stack docker-compose run and a public Kubernetes deployment with
+> self-hosted LiveKit (k3s on a cheap VPS or managed DOKS/GKE/AKS).
 
 ---
 
@@ -10,23 +14,27 @@ This backend handles stream management, LiveKit ingress creation, LiveKit token 
 
 * Spring Boot REST API
 * PostgreSQL persistence with Spring Data JPA
-* Redis-backed chat spam/rate limiting
+* Redis-backed chat rate limiting
 * LiveKit RTMP ingress generation
 * LiveKit viewer token generation
-* LiveKit webhook handling for live/offline status updates
+* LiveKit webhook signature + sha256 checksum verification (production-safe public endpoint)
+* Self-hosted LiveKit support (server + RTMP ingress) via docker-compose and Kubernetes manifests in `deploy/`
+* Stream thumbnail uploads (PNG/JPEG/WebP/GIF, ≤ 2 MB) served from `/uploads/**`
+* Chat identity: signed-in users chat with their id and a link to their profile; anonymous viewers get random `anon-*` ids
 * Stream metadata management
 * Public live stream listing
 * Stream search by title, platform, language, and difficulty
 * Chat message APIs
 * Chat settings support:
-
-  * enable/disable chat
-  * delayed chat
-  * followers-only chat
+* enable/disable chat
+* delayed chat
+* followers-only chat
 * Follow system
 * Block system
 * User synchronization APIs
 * Public stream responses protected from exposing sensitive stream keys
+* Actuator health endpoints (`/actuator/health`, liveness/readiness probes for Kubernetes)
+* Consistent JSON error responses via a global exception handler
 
 ---
 
@@ -133,29 +141,23 @@ Example configuration:
 
 ```properties
 spring.application.name=backend
+spring.datasource.url=${DATABASE_URL:jdbc:postgresql://localhost:5432/cpstream}
+spring.datasource.username=${DATABASE_USERNAME:YOUR_DB_USERNAME}
+spring.datasource.password=${DATABASE_PASSWORD:YOUR_DB_PASSWORD}
 
-spring.datasource.url=jdbc:postgresql://localhost:5432/cpstream
-spring.datasource.username=YOUR_DB_USERNAME
-spring.datasource.password=YOUR_DB_PASSWORD
+# self-hosted LiveKit example (ws:// + no TLS locally).
+# Use wss://livekit.your-domain.com in production.
+livekit.ws-url=${LIVEKIT_WS_URL:ws://localhost:7880}
+livekit.api-key=${LIVEKIT_API_KEY:YOUR_LIVEKIT_API_KEY}
+livekit.api-secret=${LIVEKIT_API_SECRET:YOUR_LIVEKIT_API_SECRET}
+livekit.webhook-verify=true
 
-spring.jpa.hibernate.ddl-auto=update
-spring.jpa.show-sql=true
-spring.jpa.properties.hibernate.format_sql=true
-
-livekit.ws-url=wss://YOUR_LIVEKIT_PROJECT.livekit.cloud
-livekit.api-key=YOUR_LIVEKIT_API_KEY
-livekit.api-secret=YOUR_LIVEKIT_API_SECRET
-
-spring.data.redis.host=localhost
-spring.data.redis.port=6379
-
-chat.rate-limit.window-seconds=10
-chat.rate-limit.max-messages=5
-
-server.error.include-stacktrace=never
-server.error.include-message=always
-server.error.include-binding-errors=never
+spring.data.redis.host=${REDIS_HOST:localhost}
+spring.data.redis.port=${REDIS_PORT:6379}
 ```
+
+See `src/main/resources/application-example.properties` for the full list
+(actuator health probes, upload directory, multipart limits, Clerk JWT, CORS).
 
 Do not commit real credentials. `application.properties` is ignored by Git.
 
@@ -236,15 +238,28 @@ PATCH  /api/streams/{streamId}
 ```txt
 POST   /api/livekit/token
 POST   /api/livekit/ingress
-POST   /api/livekit/webhook
+POST   /api/livekit/webhook    # public, verified via LiveKit JWT + sha256 signature
+DELETE /api/livekit/ingress/{ingressId}
+```
+
+### Thumbnails & uploads
+
+```txt
+POST   /api/streams/{streamId}/thumbnail   # AUTH (owner) - multipart/form-data, field "file"
+GET    /uploads/{file}                      # public, serves stored thumbnails
 ```
 
 ### Chat
 
 ```txt
-Chat APIs are used for stream messages and chat state.
-Redis is used to rate-limit repeated messages.
+POST   /api/chat/messages
+GET    /api/chat/messages/{roomName}
+POST   /api/chat/anonymous-identity   # random id for signed-out viewers
 ```
+
+Chat messages include the sender's short id (`senderShortId`), profile link
+(`senderProfileUrl`, only for registered users) and an `anonymous` flag.
+Redis is used to rate-limit repeated messages.
 
 ### Users, Follow, and Block
 
@@ -297,6 +312,10 @@ For production, replace it with the deployed backend URL.
 
 ## LiveKit Webhook Setup
 
+The webhook endpoint verifies the signature and sha256 body checksum of every
+request exactly the way the official LiveKit server SDKs do. Unsigned
+requests get `401`.
+
 For local testing with ngrok:
 
 ```bash
@@ -319,20 +338,16 @@ https://your-backend-domain.com/api/livekit/webhook
 
 ## Deployment Notes
 
-For production deployment:
+Full instructions live in **[deploy/README.md](deploy/README.md)**. Summary:
 
-1. Deploy PostgreSQL.
-2. Deploy Redis.
-3. Deploy the Spring Boot backend.
-4. Add production database, Redis, and LiveKit configuration.
-5. Configure LiveKit webhook to point to the deployed backend.
-6. Set the deployed backend URL in the frontend environment.
+1. Run the whole stack locally with `docker compose` (Postgres, Redis, self-hosted LiveKit + ingress, backend) and rehearse the demo.
+2. For public use: k3s on a small VPS (cheapest real Kubernetes) or managed DOKS/GKE/AKS; ingress-nginx + cert-manager for TLS; a domain (or `sslip.io`) pointing at the node.
+3. The backend image is built from the repo's `Dockerfile`; uploads are stored on a PVC mounted at `UPLOAD_DIR` (default `/data/uploads`).
+4. LiveKit self-hosting: `livekit-server` + `livekit/ingress` (RTMP) run alongside the backend; `LIVEKIT_KEYS` injects the key pair; webhooks point at the public backend URL and are signature-verified (`LIVEKIT_WEBHOOK_VERIFY=true`).
+5. Set `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_LIVEKIT_URL` in the frontend environment; add the production frontend origin to `FRONTEND_URL` and to Clerk's allowed origins.
 
-Example frontend environment value:
-
-```env
-NEXT_PUBLIC_BACKEND_URL=https://your-backend-domain.com
-```
+Required production environment variables: see the reference table in
+[deploy/README.md](deploy/README.md#env-var-reference-backend).
 
 ---
 
@@ -346,3 +361,27 @@ NEXT_PUBLIC_BACKEND_URL=https://your-backend-domain.com
 * Redis chat rate limiting tested successfully
 * Public stream key exposure fixed
 * Secret configuration protected from Git commits
+* Chat sender id display + profile links (anonymous viewers get random ids)
+* Stream thumbnail upload + static serving (`POST /api/streams/{id}/thumbnail`, `/uploads/**`)
+* Webhook signature verification enforced by default
+* Kubernetes deployment manifests + self-hosted LiveKit (see `deploy/`)
+* Actuator health probes for K8s readiness/liveness
+* Global JSON error handler (no more container error pages)
+
+## Repository Structure (deployment assets)
+
+```txt
+Dockerfile                 # backend image (multi-stage, non-root)
+.dockerignore
+deploy/
+  docker-compose.yml       # local full stack for demo rehearsal
+  README.md                # deployment runbook (k3s/VPS + managed K8s)
+  livekit/livekit.yaml     # dev LiveKit config
+  k8s/                     # namespace, config, secrets template,
+                           # postgres, redis, livekit server+ingress,
+                           # backend (PVC uploads, probes), nginx ingress + TLS
+docs/
+  API_CONTRACT.md          # backend <-> frontend HTTP contract
+  FRONTEND_AGENT_BRIEF.md  # paste-ready brief for the frontend agent
+  BACKEND_AGENT_BRIEF.md   # paste-ready brief for the backend agent
+```

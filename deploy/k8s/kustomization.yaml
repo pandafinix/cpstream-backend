@@ -1,0 +1,10 @@
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - redis.yaml
+  - livekit.yaml
+  - backend.yaml
+  - ingress.yaml
+  # secret.example.yaml intentionally excluded - create the real
+  # cpstream-secrets with kubectl create secret (see deploy/README.md)

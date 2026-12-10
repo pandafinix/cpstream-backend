@@ -22,6 +22,34 @@ public class StreamService {
     private final UserRepository userRepository;
     private final BlockRepository blockRepository;
 
+    /**
+     * Returns the currently stored thumbnail URL for a stream,
+     * after verifying that the caller owns the stream.
+     * Used by the thumbnail upload flow to clean up replaced files.
+     */
+    @Transactional(readOnly = true)
+    public String getOwnedThumbnailUrl(
+            String streamId,
+            String externalUserId
+    ) {
+        Stream stream = streamRepository.findById(streamId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Stream not found"
+                ));
+
+        if (!externalUserId.equals(
+                stream.getUser().getExternalUserId()
+        )) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You do not own this stream"
+            );
+        }
+
+        return stream.getThumbnailUrl();
+    }
+
     private StreamResponse mapToResponse(Stream stream) {
         return StreamResponse.builder()
                 .id(stream.getId())
@@ -99,11 +127,29 @@ public class StreamService {
         }
 
         if (request.getName() != null) {
-            stream.setName(request.getName());
+            String name = request.getName().trim();
+
+            if (name.isBlank() || name.length() > 200) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Name must be between 1 and 200 characters"
+                );
+            }
+
+            stream.setName(name);
         }
 
         if (request.getThumbnailUrl() != null) {
-            stream.setThumbnailUrl(request.getThumbnailUrl());
+            String thumbnailUrl = request.getThumbnailUrl().trim();
+
+            if (thumbnailUrl.length() > 2048) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_REQUEST,
+                        "Thumbnail URL is too long"
+                );
+            }
+
+            stream.setThumbnailUrl(thumbnailUrl);
         }
 
         /*
@@ -126,15 +172,15 @@ public class StreamService {
         }
 
         if (request.getPlatform() != null) {
-            stream.setPlatform(request.getPlatform());
+            stream.setPlatform(clamp(request.getPlatform(), 100));
         }
 
         if (request.getDifficulty() != null) {
-            stream.setDifficulty(request.getDifficulty());
+            stream.setDifficulty(clamp(request.getDifficulty(), 100));
         }
 
         if (request.getLanguage() != null) {
-            stream.setLanguage(request.getLanguage());
+            stream.setLanguage(clamp(request.getLanguage(), 100));
         }
 
         stream = streamRepository.save(stream);
@@ -181,6 +227,20 @@ public class StreamService {
                 .streamKey(stream.getStreamKey())
                 .username(stream.getUser().getUsername())
                 .build();
+    }
+
+    private String clamp(String value, int maxLength) {
+        if (value == null) {
+            return null;
+        }
+
+        String trimmed = value.trim();
+
+        if (trimmed.length() <= maxLength) {
+            return trimmed;
+        }
+
+        return trimmed.substring(0, maxLength);
     }
 
     private List<Stream> filterBlockedStreams(

@@ -135,6 +135,8 @@ spec:
                 api_key: $(LK_KEY)
                 api_secret: $(LK_SECRET)
                 log_level: info
+                redis:
+                  address: redis:6379
           resources:
             requests:
               cpu: 250m

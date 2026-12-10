@@ -67,8 +67,13 @@ services:
         api_key: cpstreamdevkey
         api_secret: cpstream-dev-secret-change-me-min-32-chars-long
         log_level: info
+        redis:
+          address: redis:6379
     depends_on:
-      - livekit
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
 
   backend:
     build:

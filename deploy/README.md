@@ -187,7 +187,7 @@ kubectl -n cpstream get certificate,order,challenge
 ### 8. OBS / frontend config
 
 * Frontend env: `NEXT_PUBLIC_BACKEND_URL=https://api.yourdomain.com`,
-  `NEXT_PUBLIC_LIVEKIT_URL=wss://livekit.yourdomain.com`
+  `NEXT_PUBLIC_LIVEKIT_WS_URL=wss://livekit.yourdomain.com`
 * OBS → Server: `rtmp://livekit.yourdomain.com:1935/live` — wait, RTMP is **TCP/1935 on the raw node IP**
   (`rtmp://<VPS-IP>:1935/live`) unless you also proxy RTMP (you can't via HTTP ingress).
   Use the raw IP or a DNS A record for `rtmp.yourdomain.com`. This is normal for RTMP.

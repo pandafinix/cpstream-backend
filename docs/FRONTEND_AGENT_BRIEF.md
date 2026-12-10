@@ -58,13 +58,21 @@ rely on — see contract doc for exact shapes.
 - Hide: follow/block buttons, "edit profile", dashboard link.
 - Keep: browse streams, watch, chat with random id, click nothing to profiles.
 
-### 5. Environment
+### 5. Environment (matches the frontend repo's `.env.example`)
 ```
 NEXT_PUBLIC_BACKEND_URL=http://localhost:8080   # prod: https://api.<domain>
-NEXT_PUBLIC_LIVEKIT_URL=ws://localhost:7880     # prod: wss://livekit.<domain>
+NEXT_PUBLIC_LIVEKIT_WS_URL=ws://localhost:7880  # prod: wss://livekit.<domain>
 ```
-- LiveKit connect must use `NEXT_PUBLIC_LIVEKIT_URL`, and the Clerk production
-  keys must be set in the Vercel project env. Both are the human's job.
+- LiveKit connect must use `NEXT_PUBLIC_LIVEKIT_WS_URL`, and the Clerk
+  production keys must be set in the hosting env (Vercel). Both are the human's job.
+- `.env.example` also defines `UPLOADTHING_SECRET`/`UPLOADTHING_APP_ID` — the
+  repo already uses UploadThing for hosted uploads. You may use UploadThing
+  for thumbnails instead of the backend endpoint; if you mix both, document
+  which is canonical in `docs/API_CONTRACT.md` (backend endpoint recommended
+  when self-hosting everything, so the feature works with zero external
+  dependencies and no third-party account).
+- Prisma's `postinstall` (`prisma generate`) needs `DATABASE_URL` present in
+  `.env.local` (no live DB is needed at generate time).
 
 ### 6. Calls that changed auth / signature (breaking)
 

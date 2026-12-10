@@ -162,7 +162,7 @@ Server-enforced identity rules:
 
 `serverUrl` in the response is the public URL from backend config
 (`LIVEKIT_PUBLIC_WS_URL`); the frontend may simply use its own
-`NEXT_PUBLIC_LIVEKIT_URL` instead — both must point at the same LiveKit origin.
+`NEXT_PUBLIC_LIVEKIT_WS_URL` instead — both must point at the same LiveKit origin.
 
 ### POST /api/livekit/ingress  — AUTH (owner)
 Creates (or reuses) the RTMP ingress. Response includes `serverUrl` +

@@ -344,7 +344,7 @@ Full instructions live in **[deploy/README.md](deploy/README.md)**. Summary:
 2. For public use: k3s on a small VPS (cheapest real Kubernetes) or managed DOKS/GKE/AKS; ingress-nginx + cert-manager for TLS; a domain (or `sslip.io`) pointing at the node.
 3. The backend image is built from the repo's `Dockerfile`; uploads are stored on a PVC mounted at `UPLOAD_DIR` (default `/data/uploads`).
 4. LiveKit self-hosting: `livekit-server` + `livekit/ingress` (RTMP) run alongside the backend; `LIVEKIT_KEYS` injects the key pair; webhooks point at the public backend URL and are signature-verified (`LIVEKIT_WEBHOOK_VERIFY=true`).
-5. Set `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_LIVEKIT_URL` in the frontend environment; add the production frontend origin to `FRONTEND_URL` and to Clerk's allowed origins.
+5. Set `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_LIVEKIT_WS_URL` in the frontend environment; add the production frontend origin to `FRONTEND_URL` and to Clerk's allowed origins.
 
 Required production environment variables: see the reference table in
 [deploy/README.md](deploy/README.md#env-var-reference-backend).

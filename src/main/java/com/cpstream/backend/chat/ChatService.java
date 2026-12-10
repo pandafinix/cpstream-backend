@@ -1,5 +1,8 @@
 package com.cpstream.backend.chat;
 
+import com.cpstream.backend.follow.FollowRepository;
+import com.cpstream.backend.stream.Stream;
+import com.cpstream.backend.stream.StreamRepository;
 import com.cpstream.backend.user.User;
 import com.cpstream.backend.user.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -24,9 +27,18 @@ public class ChatService {
     private static final int MAX_SENDER_NAME_LENGTH = 60;
     private static final int MAX_IDENTITY_LENGTH = 120;
 
+    /**
+     * Server-side delay applied to message visibility when a stream has
+     * "delayed chat" enabled. Messages younger than this are hidden from
+     * readers, giving moderators a window to react.
+     */
+    private static final long CHAT_DELAY_SECONDS = 15;
+
     private final ChatMessageRepository chatMessageRepository;
     private final StringRedisTemplate redisTemplate;
     private final UserRepository userRepository;
+    private final StreamRepository streamRepository;
+    private final FollowRepository followRepository;
 
     @Value("${chat.rate-limit.window-seconds:10}")
     private long windowSeconds;
@@ -76,6 +88,51 @@ public class ChatService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Message is too long");
         }
 
+        /*
+         * Room names are the streamer's username - chat only exists
+         * for a real stream. Enforce its chat settings server-side.
+         */
+        Stream stream = streamRepository
+                .findByUserUsername(roomName)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Stream not found"
+                ));
+
+        if (!stream.isChatEnabled()) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Chat is disabled for this stream"
+            );
+        }
+
+        boolean anonymous = identity.startsWith(ANONYMOUS_PREFIX);
+
+        if (stream.isChatFollowersOnly()) {
+            boolean allowed = false;
+
+            if (!anonymous) {
+                User viewer = userRepository
+                        .findByExternalUserId(identity)
+                        .orElse(null);
+
+                if (viewer != null) {
+                    allowed = followRepository
+                            .existsByFollowerAndFollowing(
+                                    viewer,
+                                    stream.getUser()
+                            );
+                }
+            }
+
+            if (!allowed) {
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "Only followers of this streamer can chat"
+                );
+            }
+        }
+
         checkRateLimit(roomName, identity);
 
         ChatMessage chatMessage = ChatMessage.builder()
@@ -85,7 +142,7 @@ public class ChatService {
                 .message(cleanedMessage)
                 .build();
 
-        if (identity.startsWith(ANONYMOUS_PREFIX)) {
+        if (anonymous) {
             chatMessage.setSenderUserId(null);
             chatMessage.setAnonymous(true);
         } else {
@@ -116,10 +173,32 @@ public class ChatService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Room name is required");
         }
 
+        Stream stream = streamRepository
+                .findByUserUsername(roomName.trim())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Stream not found"
+                ));
+
         List<ChatMessage> messages =
                 chatMessageRepository.findTop50ByRoomNameOrderByCreatedAtDesc(roomName.trim());
 
         Collections.reverse(messages);
+
+        if (stream.isChatDelayed()) {
+            /*
+             * Server-side delay: hide messages younger than the delay
+             * window so readers always lag behind real time.
+             */
+            java.time.LocalDateTime cutoff =
+                    java.time.LocalDateTime.now().minusSeconds(CHAT_DELAY_SECONDS);
+
+            messages = messages.stream()
+                    .filter(message ->
+                            message.getCreatedAt() != null
+                                    && !message.getCreatedAt().isAfter(cutoff))
+                    .toList();
+        }
 
         return mapToResponses(messages);
     }

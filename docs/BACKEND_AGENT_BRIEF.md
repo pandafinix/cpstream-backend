@@ -36,6 +36,12 @@ Read first: `README.md`, `docs/API_CONTRACT.md`, `deploy/README.md`,
    - `POST /api/chat/messages` anonymous → `anonymous: true`, `senderProfileUrl` null
    - same as a synced Clerk user → `anonymous: false`, `senderUsername` set
    - rate limit: 6 messages in 10s → 6th is 429
+   - chat settings enforcement: PATCH isChatEnabled=false on your stream →
+     posting returns **403**; isChatFollowersOnly=true → anonymous sender gets
+     **403**, non-follower registered user gets **403**, follower gets **200**;
+     with isChatDelayed=true, a freshly posted message does NOT appear in
+     GET /api/chat/messages/{room} but does after ~15 seconds
+   - unknown room: POST and GET return **404**
    - thumbnail upload: 3 MB file → 413; `.txt` → 415; valid png → 200 and
      `GET /uploads/<file>` returns the image with a 1h cache header
    - webhook without `Authorization` → **401**; with a correctly signed

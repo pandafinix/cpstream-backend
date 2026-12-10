@@ -34,7 +34,12 @@ rely on — see contract doc for exact shapes.
 - Clicking a **non-anonymous** message author navigates to
   `senderProfileUrl` (i.e. `/profile/<username>`). Clicking an **anonymous**
   author does nothing (no profile exists). Style anonymous badges differently.
-- Show a `429` response as "You're sending messages too fast" toast.
+- Show a `429` response as "You're sending messages too fast" toast, and a
+  `403` as the `message` from the server (e.g. "Chat is disabled for this
+  stream") — that means the streamer turned chat off or enabled followers-only
+  chat and you don't follow.
+- Delayed chat is enforced server-side — no client timer needed; if chat was
+  delayed, messages simply appear 15+ seconds after being sent.
 - Do not display `senderIdentity` raw to users — use `senderShortId`.
 
 ### 2. Profile view from chat

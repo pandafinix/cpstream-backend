@@ -2,6 +2,8 @@ package com.cpstream.backend.livekit;
 
 import com.cpstream.backend.stream.Stream;
 import com.cpstream.backend.stream.StreamRepository;
+import com.cpstream.backend.user.User;
+import com.cpstream.backend.user.UserRepository;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import io.livekit.server.IngressServiceClient;
@@ -27,6 +29,7 @@ import java.util.UUID;
 public class LiveKitService {
 
     private final StreamRepository streamRepository;
+    private final UserRepository userRepository;
 
     @Value("${livekit.api-key}")
     private String apiKey;
@@ -37,9 +40,114 @@ public class LiveKitService {
     @Value("${livekit.ws-url}")
     private String wsUrl;
 
+    /**
+     * Browser-reachable URL returned in token responses. Defaults to the
+     * internal ws-url; in Kubernetes set LIVEKIT_PUBLIC_WS_URL to the
+     * public wss:// origin the frontend actually connects to.
+     */
+    @Value("${livekit.public-ws-url:}")
+    private String publicWsUrl;
+
     public LiveKitTokenResponse createToken(
             LiveKitTokenRequest request
     ) {
+        return createToken(request, null);
+    }
+
+    /**
+     * Identity rules:
+     * <ul>
+     *   <li>Signed-in users always get their Clerk subject as identity -
+     *       clients cannot impersonate each other inside a room.</li>
+     *   <li>canPublish=true requires sign-in AND a room named after the
+     *       signed-in user's username (you can only stream your own room).</li>
+     *   <li>Anonymous viewers get a random anon-* identity.</li>
+     * </ul>
+     */
+    public LiveKitTokenResponse createToken(
+            LiveKitTokenRequest request,
+            String externalUserId
+    ) {
+
+        if (request.getRoomName() == null
+                || request.getRoomName().isBlank()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Room name is required"
+            );
+        }
+
+        String roomName = request.getRoomName().trim();
+
+        if (roomName.length() > 120) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Room name is too long"
+            );
+        }
+
+        String name = request.getName();
+
+        if (name != null) {
+            name = name.trim();
+
+            if (name.length() > 60) {
+                name = name.substring(0, 60);
+            }
+
+            if (name.isEmpty()) {
+                name = null;
+            }
+        }
+
+        boolean canPublish = request.isCanPublish();
+        boolean signedIn =
+                externalUserId != null && !externalUserId.isBlank();
+
+        String identity;
+
+        if (signedIn) {
+            User user = userRepository
+                    .findByExternalUserId(externalUserId)
+                    .orElseThrow(() -> new ResponseStatusException(
+                            HttpStatus.FORBIDDEN,
+                            "Your user profile does not exist yet - call "
+                                    + "/api/users/sync first"
+                    ));
+
+            if (canPublish
+                    && !roomName.equals(user.getUsername())) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.FORBIDDEN,
+                        "You can only publish to your own room"
+                );
+            }
+
+            identity = user.getExternalUserId();
+
+            if (name == null) {
+                name = user.getUsername();
+            }
+        } else {
+            if (canPublish) {
+                throw new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "You must be signed in to publish to a room"
+                );
+            }
+
+            identity = "anon-"
+                    + java.util.UUID.randomUUID()
+                            .toString()
+                            .replace("-", "")
+                            .substring(0, 10);
+
+            if (name == null) {
+                name = "Anonymous";
+            }
+        }
 
         SecretKey key = Keys.hmacShaKeyFor(
                 apiSecret.getBytes(StandardCharsets.UTF_8)
@@ -48,21 +156,18 @@ public class LiveKitService {
         Map<String, Object> videoGrant = new HashMap<>();
 
         videoGrant.put("roomJoin", true);
-        videoGrant.put("room", request.getRoomName());
+        videoGrant.put("room", roomName);
         videoGrant.put("canSubscribe", true);
-        videoGrant.put(
-                "canPublish",
-                request.isCanPublish()
-        );
+        videoGrant.put("canPublish", canPublish);
         videoGrant.put("canPublishData", true);
 
         Instant now = Instant.now();
 
         String token = Jwts.builder()
                 .issuer(apiKey)
-                .subject(request.getIdentity())
+                .subject(identity)
                 .id(UUID.randomUUID().toString())
-                .claim("name", request.getName())
+                .claim("name", name)
                 .claim("video", videoGrant)
                 .issuedAt(Date.from(now))
                 .expiration(
@@ -75,7 +180,11 @@ public class LiveKitService {
 
         return LiveKitTokenResponse.builder()
                 .token(token)
-                .serverUrl(wsUrl)
+                .serverUrl(
+                        publicWsUrl != null && !publicWsUrl.isBlank()
+                                ? publicWsUrl
+                                : wsUrl
+                )
                 .build();
     }
 

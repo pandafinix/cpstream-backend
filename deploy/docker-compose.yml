@@ -1,0 +1,108 @@
+# CPStream - local full stack for development & demo rehearsal
+#
+#   docker compose up --build
+#
+# Then:
+#   Backend:    http://localhost:8080
+#   LiveKit:    wss://localhost:7880 (dev TLS disabled in browser? no - see note below)
+#   RTMP (OBS): rtmp://localhost:1935/live  (stream key from the app dashboard)
+#
+# NOTE on image tags: livekit/livekit-server and livekit/ingress release
+# frequently. Pin the tags below to the versions current at deploy time
+# (see https://hub.docker.com/r/livekit/livekit-server).
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cpstream-postgres
+    environment:
+      POSTGRES_DB: cpstream
+      POSTGRES_USER: cpstream
+      POSTGRES_PASSWORD: cpstream-local-dev-password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cpstream -d cpstream"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: cpstream-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  livekit:
+    # Pinned for reproducibility - verify/update at deploy time.
+    image: livekit/livekit-server:v1.9.4
+    container_name: cpstream-livekit
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"        # HTTP/WebSocket (signalling)
+      - "7881:7881"        # RTC over TCP fallback
+      - "3478:3478/udp"    # TURN/STUN
+      - "50000-50100:50000-50100/udp"  # RTC media range
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ingress:
+    image: livekit/ingress:v1.5.3
+    container_name: cpstream-ingress
+    ports:
+      - "1935:1935"        # RTMP ingest (OBS)
+    environment:
+      INGRESS_CONFIG_BODY: |
+        ws_url: ws://livekit:7880
+        api_key: cpstreamdevkey
+        api_secret: cpstream-dev-secret-change-me-min-32-chars-long
+        log_level: info
+    depends_on:
+      - livekit
+
+  backend:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: cpstream-backend
+    environment:
+      PORT: 8080
+      DATABASE_URL: jdbc:postgresql://postgres:5432/cpstream
+      DATABASE_USERNAME: cpstream
+      DATABASE_PASSWORD: cpstream-local-dev-password
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      LIVEKIT_WS_URL: ws://livekit:7880
+      LIVEKIT_PUBLIC_WS_URL: ws://localhost:7880
+      LIVEKIT_API_KEY: cpstreamdevkey
+      LIVEKIT_API_SECRET: cpstream-dev-secret-change-me-min-32-chars-long
+      LIVEKIT_WEBHOOK_VERIFY: "true"
+      FRONTEND_URL: http://localhost:3000
+      CLERK_ISSUER: ${CLERK_ISSUER}
+      CLERK_JWKS_URL: ${CLERK_JWKS_URL}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - uploads:/data/uploads
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+
+volumes:
+  pgdata:
+  uploads:

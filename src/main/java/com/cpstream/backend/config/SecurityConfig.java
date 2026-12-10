@@ -35,6 +35,14 @@ public class SecurityConfig {
                         ).permitAll()
 
                         .requestMatchers(
+                                HttpMethod.GET,
+                                "/uploads/**",
+                                "/actuator/health",
+                                "/actuator/health/**",
+                                "/actuator/info"
+                        ).permitAll()
+
+                        .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/livekit/webhook"
                         ).permitAll()
@@ -42,6 +50,40 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/livekit/ingress"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/streams/*/thumbnail"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/users/sync"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/users/*/bio",
+                                "/api/users/*/username"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/follows/**",
+                                "/api/blocks/**"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/follows/**",
+                                "/api/blocks/**"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/follows",
+                                "/api/blocks"
                         ).authenticated()
 
                         .requestMatchers(
@@ -73,12 +115,28 @@ public class SecurityConfig {
 
         CorsConfiguration config = new CorsConfiguration();
 
-       config.setAllowedOriginPatterns(List.of(
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "https://cpstream-frontend.vercel.app",
-    "https://*.vercel.app"
-));
+        java.util.List<String> origins = new java.util.ArrayList<>(
+                List.of(
+                        "http://localhost:3000",
+                        "http://127.0.0.1:3000",
+                        "https://cpstream-frontend.vercel.app",
+                        "https://*.vercel.app"
+                )
+        );
+
+        // Always allow the configured frontend origin, whatever it is
+        // (needed when self-hosting behind a custom domain).
+        if (frontendUrl != null && !frontendUrl.isBlank()) {
+            for (String part : frontendUrl.split(",")) {
+                String origin = part.trim();
+
+                if (!origin.isEmpty() && !origins.contains(origin)) {
+                    origins.add(origin);
+                }
+            }
+        }
+
+        config.setAllowedOriginPatterns(origins);
 
         config.setAllowedMethods(List.of(
                 "GET",

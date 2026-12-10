@@ -3,7 +3,9 @@ package com.cpstream.backend.user;
 import com.cpstream.backend.stream.Stream;
 import com.cpstream.backend.stream.StreamRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import com.cpstream.backend.block.Block;
 import com.cpstream.backend.block.BlockRepository;
 import com.cpstream.backend.follow.Follow;
@@ -22,10 +24,36 @@ public class UserService {
     private final FollowRepository followRepository;
     private final BlockRepository blockRepository;
 
-    public UserResponse syncUser(UserSyncRequest request) {
+    /**
+     * Syncs the Clerk identity into the local database. The external id in
+     * the request must match the authenticated JWT subject, so nobody can
+     * create or hijack another user's row.
+     */
+    public UserResponse syncUser(
+            UserSyncRequest request,
+            String authenticatedExternalId
+    ) {
 
-        if (request.getExternalUserId() == null || request.getExternalUserId().isBlank()) {
+        if (authenticatedExternalId == null
+                || authenticatedExternalId.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "You must be signed in to sync a user"
+            );
+        }
+
+        if (request.getExternalUserId() == null
+                || request.getExternalUserId().isBlank()) {
             throw new RuntimeException("External user id is required");
+        }
+
+        if (!authenticatedExternalId.equals(
+                request.getExternalUserId().trim()
+        )) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You can only sync your own profile"
+            );
         }
 
         if (request.getUsername() == null || request.getUsername().isBlank()) {
@@ -36,11 +64,18 @@ public class UserService {
                 .orElse(null);
 
         if (user == null) {
-            user = userRepository.findByUsername(request.getUsername())
-                    .orElse(null);
-        }
+            /*
+             * Never adopt an existing row just because the username matches -
+             * that would let anyone take over another user's account by
+             * signing up with their username.
+             */
+            if (userRepository.existsByUsername(request.getUsername().trim())) {
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Username already taken"
+                );
+            }
 
-        if (user == null) {
             user = User.builder()
                     .externalUserId(request.getExternalUserId())
                     .username(request.getUsername())
@@ -78,18 +113,28 @@ public class UserService {
         return mapToResponse(user);
     }
 
-    public List<UserResponse> getRecommendedUsers(String viewerId) {
+    /**
+     * Recommended users for the signed-in viewer. When {@code viewerExternalId}
+     * is null/blank (anonymous) the full list is returned.
+     */
+    public List<UserResponse> getRecommendedUsers(String viewerExternalId) {
 
         List<User> users = userRepository.findAll();
 
-        if (viewerId == null || viewerId.isBlank()) {
+        if (viewerExternalId == null || viewerExternalId.isBlank()) {
             return users.stream()
                     .map(this::mapToResponse)
                     .toList();
         }
 
-        User viewer = userRepository.findById(viewerId)
-                .orElseThrow(() -> new RuntimeException("Viewer not found"));
+        User viewer = userRepository.findByExternalUserId(viewerExternalId)
+                .orElse(null);
+
+        if (viewer == null) {
+            return users.stream()
+                    .map(this::mapToResponse)
+                    .toList();
+        }
 
         Set<String> remove = new HashSet<>();
 
@@ -115,7 +160,11 @@ public class UserService {
                 .map(this::mapToResponse)
                 .toList();
     }
-public UserResponse updateUsername(String userId, UserUpdateUsernameRequest request) {
+public UserResponse updateUsername(
+        String userId,
+        UserUpdateUsernameRequest request,
+        String externalUserId
+) {
 
     if (request.getUsername() == null || request.getUsername().isBlank()) {
         throw new RuntimeException("Username is required");
@@ -129,6 +178,8 @@ public UserResponse updateUsername(String userId, UserUpdateUsernameRequest requ
 
     User user = userRepository.findById(userId)
             .orElseThrow(() -> new RuntimeException("User not found"));
+
+    assertOwned(user, externalUserId);
 
     if (!user.getUsername().equals(newUsername)
             && userRepository.existsByUsername(newUsername)) {
@@ -151,10 +202,16 @@ public UserResponse updateUsername(String userId, UserUpdateUsernameRequest requ
 
     return mapToResponse(user);
 }
-public UserResponse updateBio(String userId, UserUpdateBioRequest request) {
+public UserResponse updateBio(
+        String userId,
+        UserUpdateBioRequest request,
+        String externalUserId
+) {
 
     User user = userRepository.findById(userId)
             .orElseThrow(() -> new RuntimeException("User not found"));
+
+    assertOwned(user, externalUserId);
 
     String bio = request.getBio();
 
@@ -183,6 +240,23 @@ public List<UserResponse> searchUsers(String term) {
             .map(this::mapToResponse)
             .toList();
 }
+    private void assertOwned(User user, String externalUserId) {
+
+        if (externalUserId == null || externalUserId.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "You must be signed in"
+            );
+        }
+
+        if (!externalUserId.equals(user.getExternalUserId())) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "You can only edit your own profile"
+            );
+        }
+    }
+
     private UserResponse mapToResponse(User user) {
         return UserResponse.builder()
                 .id(user.getId())

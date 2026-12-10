@@ -1,0 +1,144 @@
+# LiveKit self-hosted: server + RTMP ingress
+#
+# Single-node / k3s setup (recommended first step for public use):
+#   pods run with hostNetwork=true so that WebRTC media (UDP) and RTMP
+#   bind directly to the node's public interface. This is the simplest
+#   way to run real-time UDP on Kubernetes.
+#
+# Managed clusters with a LoadBalancer (GKE/AKS/DOKS):
+#   set hostNetwork back to false and expose the media ports through a
+#   LoadBalancer Service instead - see deploy/README.md.
+#
+# Image tags: pin these to current releases from Docker Hub at deploy
+# time. Tags change often; do not blindly trust the values below.
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit-server
+  namespace: cpstream
+  labels:
+    app: livekit-server
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: livekit-server
+  template:
+    metadata:
+      labels:
+        app: livekit-server
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: livekit-server
+          image: livekit/livekit-server:v1.9.4
+          args: ["--config", "/etc/livekit.yaml"]
+          ports:
+            - containerPort: 7880
+              name: http
+            - containerPort: 7881
+              name: rtc-tcp
+            - containerPort: 3478
+              name: turn-udp
+              protocol: UDP
+          env:
+            - name: LIVEKIT_KEYS
+              valueFrom:
+                secretKeyRef:
+                  name: cpstream-secrets
+                  key: LIVEKIT_KEYS
+          volumeMounts:
+            - name: config
+              mountPath: /etc/livekit.yaml
+              subPath: livekit.yaml
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 7880
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+      volumes:
+        - name: config
+          configMap:
+            name: livekit-server-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit-server
+  namespace: cpstream
+spec:
+  selector:
+    app: livekit-server
+  ports:
+    - name: http
+      port: 7880
+      targetPort: 7880
+  type: ClusterIP
+---
+# RTMP ingress - receives the OBS stream at rtmp://<host>:1935/live
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit-ingress
+  namespace: cpstream
+  labels:
+    app: livekit-ingress
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: livekit-ingress
+  template:
+    metadata:
+      labels:
+        app: livekit-ingress
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: livekit-ingress
+          image: livekit/ingress:v1.5.3
+          ports:
+            - containerPort: 1935
+              name: rtmp
+          env:
+            # $(LK_KEY) / $(LK_SECRET) are expanded by Kubernetes from the
+            # secrets mounted above (env expansion only sees earlier vars).
+            - name: LK_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cpstream-secrets
+                  key: LIVEKIT_API_KEY
+            - name: LK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: cpstream-secrets
+                  key: LIVEKIT_API_SECRET
+            - name: INGRESS_CONFIG_BODY
+              value: |
+                ws_url: ws://127.0.0.1:7880
+                api_key: $(LK_KEY)
+                api_secret: $(LK_SECRET)
+                log_level: info
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi

@@ -1,0 +1,14 @@
+.git
+.gitignore
+.mvn
+target
+uploads
+*.log
+*.dump
+*.md
+deploy
+docs
+.dockerignore
+Dockerfile
+.env
+.env.*

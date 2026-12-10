@@ -39,3 +39,7 @@ src/main/resources/application.properties
 src/main/resources/application-local.properties
 *.log
 *.dump
+
+# local secrets never committed
+deploy/k8s/secret.yaml
+uploads/

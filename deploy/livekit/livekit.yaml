@@ -1,0 +1,28 @@
+# LiveKit server configuration - LOCAL DEVELOPMENT (docker compose)
+# For production see deploy/k8s/configmap.yaml
+#
+# Generate strong keys for anything public:
+#   livekit-server generate-key-pair
+# or any random 32+ char secret is fine for the "secret" below.
+
+port: 7880
+
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 50100
+  use_external_ip: false
+
+keys:
+  cpstreamdevkey: cpstream-dev-secret-change-me-min-32-chars-long
+
+webhook:
+  urls:
+    - http://backend:8080/api/livekit/webhook
+  api_key: cpstreamdevkey
+
+logging:
+  level: info
+
+room:
+  auto_create: true

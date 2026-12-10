@@ -42,7 +42,7 @@ services:
 
   livekit:
     # Pinned for reproducibility - verify/update at deploy time.
-    image: livekit/livekit-server:v1.9.4
+    image: livekit/livekit-server:v1.14.0
     container_name: cpstream-livekit
     command: --config /etc/livekit.yaml
     volumes:
@@ -57,7 +57,7 @@ services:
         condition: service_healthy
 
   ingress:
-    image: livekit/ingress:v1.5.3
+    image: livekit/ingress:v1.6.0
     container_name: cpstream-ingress
     ports:
       - "1935:1935"        # RTMP ingest (OBS)

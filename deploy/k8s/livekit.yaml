@@ -9,7 +9,7 @@
 #   set hostNetwork back to false and expose the media ports through a
 #   LoadBalancer Service instead - see deploy/README.md.
 #
-# Image tags: pin these to current releases from Docker Hub at deploy
+# Image tags: pin to the tags verified below
 # time. Tags change often; do not blindly trust the values below.
 
 apiVersion: apps/v1
@@ -35,7 +35,7 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: livekit-server
-          image: livekit/livekit-server:v1.9.4
+          image: livekit/livekit-server:v1.14.0
           args: ["--config", "/etc/livekit.yaml"]
           ports:
             - containerPort: 7880
@@ -112,7 +112,7 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: livekit-ingress
-          image: livekit/ingress:v1.5.3
+          image: livekit/ingress:v1.6.0
           ports:
             - containerPort: 1935
               name: rtmp

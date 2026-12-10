@@ -209,6 +209,44 @@ kubectl -n cpstream get certificate,order,challenge
 
 ---
 
+## Part B½ — Oracle Cloud Always Free (truly $0 public deployment)
+
+The Ampere A1 ARM capacity (up to **4 OCPUs / 24 GB RAM total**, **10 TB egress/month**) is enough for the whole stack on a public IP, forever free. Caveats (real ones):
+
+- Signup needs a credit/international debit card; Oracle puts a **temporary ~$1 verification hold** on it (auto-released). IN cards sometimes get rejected for verification.
+- Free ARM capacity in Mumbai/Hyderabad is frequently exhausted — you may need to try another home region or retry instance creation over hours. Popular discussions/scripts automate capacity retries.
+- It's **ARM64**, not x86-64. Both paths below must respect that.
+
+**Build strategy for ARM64:** simplest is to build the backend image *on the VM itself* (`sudo apt install -y docker.io docker-compose-v2`, then `docker build`). Building from Windows works too:
+
+```bash
+docker buildx build --platform linux/arm64 -t YOURUSER/cpstream-backend:latest --push .
+```
+
+Temurin base images and `livekit/livekit-server`/`livekit/ingress` are multi-arch — just confirm the pulled tag actually has arm64 on Docker Hub.
+
+### Path 1 — Single VM + docker compose (fastest to a public demo)
+
+1. Create Ampere A1 (e.g. 2 OCPU / 12 GB) Ubuntu 24.04 instance. Save the SSH key.
+2. **Open ports in BOTH places** (this is the #1 gotcha on Oracle):
+   - **VCN Security List / NSG** ingress rules: TCP `80,443,7880,7881,1935`; UDP `3478,50000-50100`.
+   - **OS firewall**: Oracle images ship with iptables REJECT rules. On Ubuntu: `sudo ufw allow 80,443/tcp && sudo ufw allow 7880,7881/tcp && sudo ufw allow 3478/udp && sudo ufw allow 1935/tcp && sudo ufw allow 50000:50100/udp && sudo ufw reload`
+3. `git clone` the repo, `cd deploy`, edit `livekit/livekit.yaml`: set `use_external_ip: true` (or `node_ip: <PUBLIC_VM_IP>`), and generate real keys (`openssl rand -hex 32` for the secret).
+4. Set real secrets (CLERK_*, DB password) in the compose env or a `.env` file next to it.
+5. `docker compose up -d` → point OBS at `rtmp://<PUBLIC_VM_IP>:1935/live`, frontend env `NEXT_PUBLIC_BACKEND_URL=http://<PUBLIC_VM_IP>:8080` — demo done. Add TLS later (Caddy/Let's Encrypt) for the `wss://` URL.
+
+### Path 2 — Same VM + k3s (the Kubernetes learning artifact)
+
+Do this only after Path 1 works end-to-end. See Part B steps 2–9 above: install k3s, ingress-nginx, cert-manager, apply `kubectl apply -k deploy/k8s`. `hostNetwork: true` in our manifests is what makes WebRTC UDP work on a single node — do not "fix" it to ClusterIP. `use_external_ip: true` in the LiveKit ConfigMap; if media connects but shows black video, set a fixed `node_ip: <PUBLIC_VM_IP>`.
+
+### Notes / corrections vs. generic advice
+
+- Self-hosted LiveKit on a **single node does NOT need Redis** — Redis is only for multi-node coordination. (We run Redis anyway for our own chat rate limiting.)
+- OKE (managed Kubernetes) control plane is free, but worker nodes consume your Always Free compute; for one node, k3s is simpler and equally good for the résumé.
+- Render/Vercel/Fly cannot carry WebRTC media (no raw UDP) — the backend can boot there but viewers would get signalling with no video. Don't bother.
+
+---
+
 ## Part C — Managed Kubernetes (DOKS / GKE / AKS)
 
 Same manifests, two differences:

@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.security.SecureRandom;
@@ -46,7 +47,7 @@ public class ChatService {
     @Value("${chat.rate-limit.max-messages:5}")
     private long maxMessages;
 
-    private final SecureRandom secureRandom = new SecureRandom();
+    private SecureRandom secureRandom = new SecureRandom();
 
     public ChatMessageResponse saveMessage(ChatMessageRequest request) {
 
@@ -167,6 +168,7 @@ public class ChatService {
         return mapToResponse(saved);
     }
 
+    @Transactional(readOnly = true)
     public List<ChatMessageResponse> getMessages(String roomName) {
 
         if (roomName == null || roomName.isBlank()) {

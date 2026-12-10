@@ -77,7 +77,13 @@ NEXT_PUBLIC_LIVEKIT_WS_URL=ws://localhost:7880  # prod: wss://livekit.<domain>
   when self-hosting everything, so the feature works with zero external
   dependencies and no third-party account).
 - Prisma's `postinstall` (`prisma generate`) needs `DATABASE_URL` present in
-  `.env.local` (no live DB is needed at generate time).
+  `.env.local` (no live DB is needed at generate time). NOTE: the checked-in
+  `prisma/schema.prisma` targets **MySQL** — if any runtime code path actually
+  queries via Prisma, the app needs a real MySQL instance and a dummy URL
+  will fail at runtime. If you hit that, stop and ask the human.
+- If you render thumbnails with `next/image` (not plain `<img>`), add the
+  backend origin (and `localhost:8080`) to `images.remotePatterns` in
+  `next.config.js`, or the images will 400.
 
 ### 6. Calls that changed auth / signature (breaking)
 

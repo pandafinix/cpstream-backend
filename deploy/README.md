@@ -28,7 +28,13 @@ Prereq: Docker + Docker Compose on the machine that runs the demo laptop/PC.
 
 ```bash
 cd deploy
-CLERK_ISSUER=... CLERK_JWKS_URL=... docker compose up --build
+# required - the backend refuses to boot without these (this is a classic
+# "works on my machine, crashes in deploy" cause):
+cp .env.example .env   # then edit the two CLERK_* values
+docker compose up --build
+
+# (or set them inline:
+#   CLERK_ISSUER=... CLERK_JWKS_URL=... docker compose up --build)
 ```
 
 Checks:
